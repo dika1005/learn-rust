@@ -4,9 +4,16 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-axum = "0.7"
+# versi baru yang cocok satu sama lain
+axum = "0.8"
+axum-extra = { version = "0.10.3", features = ["cookie"] }
+
 tokio = { version = "1.40", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "mysql", "macros"] }
 dotenvy = "0.15"
+jsonwebtoken = "9"
+bcrypt = "0.15"
+chrono = { version = "0.4", features = ["serde"] }
+time = "0.3"
