@@ -1,11 +1,12 @@
-use axum::{Router, routing::{get, post}};
-use crate::handlers::user_handler::{get_users, create_user};
+use axum::{ Router, routing::get };
 use std::sync::Arc;
-use crate::AppState; // <-- Impor AppState di sini
 
-// Beri fungsi ini tipe state
+use crate::{ handlers::user_handlers::get_me_handler, AppState };
+
+/// Mendefinisikan rute-rute yang berhubungan dengan pengguna (termasuk yang terproteksi).
 pub fn user_routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/users", get(get_users))
-        .route("/users", post(create_user))
+        // Rute terproteksi: /me
+        // Rute ini otomatis akan melewati middleware LoggedInUser
+        .route("/me", get(get_me_handler))
 }
