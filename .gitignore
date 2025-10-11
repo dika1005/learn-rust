@@ -1,2 +1,14 @@
 /target
 .env
+/scraper
+/scraper_handlers
+/scraper_routes
+/tests
+/server.log
+/src/scraper/list_on_going.rs
+/src/scraper/mod.rs
+/src/scraper_handlers/mod.rs
+/src/scraper/list_completed.rs
+/src/scraper/detail.rs
+src/handlers/scraper_handlers.rs
+/src/routes/scraper_routes.rs

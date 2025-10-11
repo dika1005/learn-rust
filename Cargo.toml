@@ -5,13 +5,13 @@ edition = "2024"
 
 [dependencies]
 # versi baru yang cocok satu sama lain
-axum = "0.8"
+axum = { version = "0.8", features = ["macros"] }
 axum-extra = { version = "0.10.3", features = ["cookie"] }
 
 tokio = { version = "1.40", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "mysql", "macros"] }
+sqlx = { version = "0.7", features = ["runtime-tokio-native-tls", "mysql", "macros"] }
 dotenvy = "0.15"
 jsonwebtoken = "9"
 bcrypt = "0.15"
@@ -19,3 +19,10 @@ chrono = { version = "0.4", features = ["serde"] }
 time = "0.3"
 async-trait = "0.1" # Wajib untuk FromRequestParts di LoggedInUser
 tower-http = { version = "0.5", features = ["cors"] } # Wajib untuk CorsLayer di main.rs
+reqwest = { version = "0.11", features = ["json", "rustls-tls"] }
+scraper = "0.14"
+log = "0.4"
+env_logger = "0.10"
+tokio-rustls = "0.23"
+webpki-roots = "0.22"
+lazy_static = "1.4"

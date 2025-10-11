@@ -9,8 +9,9 @@ use tower_http::cors::{ CorsLayer, AllowOrigin, AllowMethods, AllowHeaders }; //
 mod db;
 mod routes;
 mod handlers;
+mod scraper;
 
-use routes::{ auth_routes, user_routes };
+use routes::{ auth_routes, user_routes, scraper_routes };
 
 #[derive(Clone, Debug)]
 pub struct AppState {
@@ -61,18 +62,35 @@ async fn main() {
             "/",
             get(|| async { "Hello from Axum + MySQL! (v2.0)" })
         )
-        // Rute auth dan user
-        .merge(auth_routes()) // Merged rute auth (public)
-        .merge(Router::new().nest("/user", user_routes())) // Merged rute user (protected)
+    // Rute auth and user and scraper
+    .merge(auth_routes()) // Merged rute auth (public)
+    .merge(Router::new().nest("/user", user_routes())) // Merged rute user (protected)
+    .merge(Router::new().nest("/scraper", scraper_routes())) // Merged rute scraper (public)
         // Terapkan AppState ke semua rute
         .with_state(state)
         // Terapkan CORS layer ke seluruh aplikasi
         .layer(cors);
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 3000));
+    // Read bind host and port from environment with sensible defaults
+    let host = env::var("BIND_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+    let port: u16 = env::var("BIND_PORT").ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(3000);
+
+    let addr = SocketAddr::from((host.parse::<std::net::IpAddr>().unwrap_or([127,0,0,1].into()), port));
     println!("🚀 Server running at http://{}", addr);
 
     let listener = tokio::net::TcpListener::bind(addr).await.expect("Failed to bind address");
 
-    serve(listener, app).await.unwrap();
+    // Graceful shutdown on Ctrl+C
+    let server = serve(listener, app);
+    let shutdown = async {
+        tokio::signal::ctrl_c().await.expect("failed to install Ctrl+C handler");
+        println!("Shutting down");
+    };
+
+    tokio::select! {
+        _ = server => {},
+        _ = shutdown => {},
+    }
 }
