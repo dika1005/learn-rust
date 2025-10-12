@@ -10,5 +10,6 @@
 /src/scraper_handlers/mod.rs
 /src/scraper/list_completed.rs
 /src/scraper/detail.rs
-src/handlers/scraper_handlers.rs
-/src/routes/scraper_routes.rs
+/src/handlers/scrape_handlers.rs
+/src/routes/scrape_routes.rs
+/src/lib.rs

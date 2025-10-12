@@ -1,18 +1,22 @@
+// File: src/main.rs (Gunakan kode ini sebagai yang terakhir)
+
 use axum::{ Router, routing::get, serve };
 use std::{ net::SocketAddr, sync::Arc };
 use axum::http::Method;
 use dotenvy::dotenv;
 use std::env;
 use sqlx::{ MySql, Pool };
-use tower_http::cors::{ CorsLayer, AllowOrigin, AllowMethods, AllowHeaders }; // Import untuk CORS
+use tower_http::cors::{ CorsLayer, AllowOrigin, AllowMethods, AllowHeaders };
 
 mod db;
 mod routes;
 mod handlers;
-mod scraper;
+mod lib; 
 
-use routes::{ auth_routes, user_routes, scraper_routes };
+use routes::{ auth_routes, user_routes };
+use routes::scrape_routes::scrape_routes; 
 
+// AppState tetap didefinisikan di sini
 #[derive(Clone, Debug)]
 pub struct AppState {
     pub db: Pool<MySql>,
@@ -27,63 +31,49 @@ async fn main() {
     let state = Arc::new(AppState { db: pool });
 
     // --- Konfigurasi CORS ---
-    // Ini PENTING agar frontend Next.js (yang berjalan di localhost:3000)
-    // bisa mengirim request ke backend Rust (juga di localhost:3000, atau port lain jika di-proxy)
-    // dan yang paling penting, mengizinkan pengiriman cookie JWT.
     let cors = CorsLayer::new()
-        // Mengizinkan request dari Next.js (misalnya, di http://localhost:3001 jika berbeda)
-        // Kita gunakan Any karena proxy Next.js akan memetakan ke /api
-        // Namun, jika Next.js berjalan di port lain (misal 3001) kita harus izinkan
-        .allow_origin(
-            AllowOrigin::list([
-                "http://localhost:3000".parse().unwrap(),
-                // Tambahkan origin Next.js produksi di sini nanti!
-            ])
-        )
-        // Mengizinkan method yang kita gunakan (POST untuk login/register, GET untuk /me)
-        .allow_methods(AllowMethods::list([
-            Method::GET,
-            Method::POST,
-            Method::OPTIONS,
-        ]))
-        // Mengizinkan header yang diperlukan (tidak menggunakan wildcard ketika credentials=true)
-        .allow_headers(AllowHeaders::list([
-            "content-type".parse().unwrap(),
-            "authorization".parse().unwrap(),
-            "x-requested-with".parse().unwrap(),
-        ]))
-        // INI KRITIS: Mengizinkan pengiriman cookie JWT
+        .allow_origin(AllowOrigin::list(["http://localhost:3000".parse().unwrap()]))
+        .allow_methods(AllowMethods::list([Method::GET, Method::POST, Method::OPTIONS]))
+        .allow_headers(AllowHeaders::list(["content-type".parse().unwrap(), "authorization".parse().unwrap(), "x-requested-with".parse().unwrap()]))
         .allow_credentials(true);
 
-    // --- Router Utama ---
+    // --- Router Tanpa State (Anime & Umum) ---
+    // Router ini bertipe Router<()>. Ini harus dipisah dari yang ber-state.
+    let public_and_scrape_routes = Router::new()
+        .route("/", get(|| async { "Hello from Axum + MySQL! (v2.0)" }))
+        .nest("/api/v1/anime", scrape_routes()); 
+
+    // --- Router Ber-State (Auth & User) ---
+    // Router ini bertipe Router<Arc<AppState>>.
+    let auth_and_user_routes = Router::new()
+        .merge(auth_routes()) 
+        .merge(Router::new().nest("/user", user_routes()))
+        .with_state(state.clone()); // Terapkan state di sini.
+
+    // --- Router Utama: Gabungkan keduanya dan jalankan server ---
     let app = Router::new()
-        // Rute publik
-        .route(
-            "/",
-            get(|| async { "Hello from Axum + MySQL! (v2.0)" })
-        )
-    // Rute auth and user and scraper
-    .merge(auth_routes()) // Merged rute auth (public)
-    .merge(Router::new().nest("/user", user_routes())) // Merged rute user (protected)
-    .merge(Router::new().nest("/scraper", scraper_routes())) // Merged rute scraper (public)
-        // Terapkan AppState ke semua rute
-        .with_state(state)
-        // Terapkan CORS layer ke seluruh aplikasi
-        .layer(cors);
+        // 1. Gabungkan router yang tidak ber-state (tidak memerlukan .with_state)
+        .merge(public_and_scrape_routes)
+        
+        // 2. Gabungkan router yang sudah ber-state (Merge Aman karena keduanya adalah Router)
+        .merge(auth_and_user_routes) 
+        
+        // 3. Terapkan CORS di akhir
+        .layer(cors); 
+        
+    // Catatan: TIDAK PERLU .with_state(state) di router app karena auth_and_user_routes sudah memilikinya.
 
     // Read bind host and port from environment with sensible defaults
     let host = env::var("BIND_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
-    let port: u16 = env::var("BIND_PORT").ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(3000);
+    let port: u16 = env::var("BIND_PORT").ok().and_then(|s| s.parse().ok()).unwrap_or(3000);
 
-    let addr = SocketAddr::from((host.parse::<std::net::IpAddr>().unwrap_or([127,0,0,1].into()), port));
+    let addr = SocketAddr::from((host.parse::<std::net::IpAddr>().unwrap_or([127, 0, 0, 1].into()), port));
     println!("🚀 Server running at http://{}", addr);
 
     let listener = tokio::net::TcpListener::bind(addr).await.expect("Failed to bind address");
 
     // Graceful shutdown on Ctrl+C
-    let server = serve(listener, app);
+    let server = serve(listener, app.into_make_service()); // TIDAK perlu app.with_state(state) lagi.
     let shutdown = async {
         tokio::signal::ctrl_c().await.expect("failed to install Ctrl+C handler");
         println!("Shutting down");
