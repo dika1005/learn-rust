@@ -11,7 +11,8 @@ use tower_http::cors::{ CorsLayer, AllowOrigin, AllowMethods, AllowHeaders };
 mod db;
 mod routes;
 mod handlers;
-mod lib; 
+// `lib.rs` is the library root of this crate and should not be declared with `mod lib;` here.
+// Refer to its items via the crate name (e.g. `learn_rust::...`) or `crate::` from library code.
 
 use routes::{ auth_routes, user_routes };
 use routes::scrape_routes::scrape_routes; 
