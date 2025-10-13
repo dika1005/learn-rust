@@ -51,6 +51,7 @@ pub async fn scrape_ongoing_anime(page: u32) -> Result<Vec<AnimeItem>> {
     let title_sel = Selector::parse(".product__item__text h5 a").unwrap();
     let img_sel = Selector::parse(".set-bg").unwrap();
     let ep_sel = Selector::parse(".ep span").unwrap();
+    let rating_sel = Selector::parse(".product__item__pic .comment span").unwrap();
 
     for element in document.select(&anime_selector) {
         let title = element
@@ -76,14 +77,26 @@ pub async fn scrape_ongoing_anime(page: u32) -> Result<Vec<AnimeItem>> {
         let episode = element
             .select(&ep_sel)
             .next()
-            .map(|e| clean_text(e.inner_html()));
+            .map(|e| clean_text(e.inner_html()))
+            .unwrap_or("-".to_string());
 
-        let rating = String::new();
+        let rating = element
+            .select(&rating_sel)
+            .next()
+            .map(|r| clean_text(r.inner_html()))
+            .unwrap_or("-".to_string());
 
         if !title.is_empty() {
-            results.push(AnimeItem { title, link, image_url, rating, episode });
+            results.push(AnimeItem {
+                title,
+                link,
+                image_url,
+                rating,
+                episode: Some(episode),
+            });
         }
     }
+
     Ok(results)
 }
 
@@ -148,19 +161,17 @@ pub async fn scrape_search_results(query: &str) -> Result<Vec<AnimeItem>> {
     let res = Client::new()
         .get(&url)
         .header("User-Agent", "Mozilla/5.0")
-        .send()
-        .await?
-        .text()
-        .await?;
+        .send().await?
+        .text().await?;
 
     let document = Html::parse_document(&res);
     let mut results = Vec::new();
-    
+
     // Gunakan selector yang dikonfirmasi dari HTML:
-    let anime_selector = Selector::parse("div.col-lg-4.col-md-6.col-sm-6").unwrap(); 
+    let anime_selector = Selector::parse("div.col-lg-4.col-md-6.col-sm-6").unwrap();
     let title_selector = Selector::parse("h5 a").unwrap();
     let img_selector = Selector::parse(".product__item__pic").unwrap();
-    let rating_selector = Selector::parse(".ep span").unwrap(); 
+    let rating_selector = Selector::parse(".ep span").unwrap();
 
     for anime in document.select(&anime_selector) {
         let title = anime
@@ -168,28 +179,28 @@ pub async fn scrape_search_results(query: &str) -> Result<Vec<AnimeItem>> {
             .next()
             .map(|e| clean_text(e.inner_html()))
             .unwrap_or("Unknown".to_string());
-        
+
         let link = anime
             .select(&title_selector)
             .next()
             .and_then(|e| e.value().attr("href"))
             .unwrap_or("no link")
             .to_string();
-        
+
         let image_url = anime
             .select(&img_selector)
             .next()
             .and_then(|e| e.value().attr("data-setbg"))
             .unwrap_or("no image")
             .to_string();
-        
+
         // Di halaman search, ini adalah rating
         let rating = anime
             .select(&rating_selector)
             .next()
             .map(|e| clean_text(e.inner_html()))
             .unwrap_or("-".to_string());
-        
+
         if !title.is_empty() {
             results.push(AnimeItem { title, link, image_url, rating, episode: None });
         }
