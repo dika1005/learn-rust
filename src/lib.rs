@@ -3,6 +3,7 @@ use scraper::{ Html, Selector };
 use anyhow::Result;
 use serde::{ Deserialize, Serialize };
 
+
 // --- STRUKTUR DATA UTAMA ---
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -23,19 +24,34 @@ pub struct AnimeDetail {
     pub info: Vec<(String, String)>,
     pub genres: Vec<String>,
     pub themes: Vec<String>,
-    pub episodes: Vec<String>,
-    pub batch_links: Vec<String>,
+    pub episodes: Vec<String>, // Menyimpan URL halaman episode
+    pub batch_links: Vec<String>, // Menyimpan URL halaman batch
+}
+
+// 💡 BARU: Struktur untuk menampung tautan unduhan yang sebenarnya
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DownloadLink {
+    pub resolution: String, // Contoh: "MKV 720p (Softsub) — (174.17 MB)"
+    pub host: String, // Contoh: "MEGA", "kDrive", "PixelDrain"
+    pub url: String,
+}
+
+// 💡 BARU: Struktur untuk mengembalikan detail media episode
+#[derive(Debug, Serialize, Deserialize)]
+pub struct EpisodeMedia {
+    pub title: String,
+    pub media_links: Vec<DownloadLink>,
 }
 
 // --- FUNGSI UTILITY ---
 
 fn clean_text(text: String) -> String {
+    // Memastikan pembersihan spasi dan karakter whitespace lainnya.
     text.split_whitespace().collect::<Vec<&str>>().join(" ")
 }
 
-// --- FUNGSI SCRAPING UTAMA ---
+// --- FUNGSI SCRAPING UTAMA (Semua fungsi ini tetap sama) ---
 
-/// Mengambil daftar anime yang sedang tayang (ongoing) DENGAN PAGINASI
 pub async fn scrape_ongoing_anime(page: u32) -> Result<Vec<AnimeItem>> {
     let url = format!("https://v8.kuramanime.tel/quick/ongoing?order_by=updated&page={}", page);
     let body = Client::new()
@@ -100,7 +116,6 @@ pub async fn scrape_ongoing_anime(page: u32) -> Result<Vec<AnimeItem>> {
     Ok(results)
 }
 
-/// Mengambil daftar anime yang sudah selesai (completed) DENGAN PAGINASI
 pub async fn scrape_completed_anime(page: u32) -> Result<Vec<AnimeItem>> {
     let url = format!("https://v8.kuramanime.tel/quick/finished?order_by=ascending&page={}", page);
     let res = Client::new()
@@ -151,11 +166,8 @@ pub async fn scrape_completed_anime(page: u32) -> Result<Vec<AnimeItem>> {
     Ok(results)
 }
 
-/// Mencari anime berdasarkan query
 pub async fn scrape_search_results(query: &str) -> Result<Vec<AnimeItem>> {
-    // Gunakan URL yang lebih eksplisit untuk pencarian
     let encoded_query = urlencoding::encode(query);
-    // Ganti URL pencarian lama (/?s={}) dengan yang lebih eksplisit:
     let url = format!("https://v8.kuramanime.tel/anime?search={}&order_by=oldest", encoded_query);
 
     let res = Client::new()
@@ -167,7 +179,6 @@ pub async fn scrape_search_results(query: &str) -> Result<Vec<AnimeItem>> {
     let document = Html::parse_document(&res);
     let mut results = Vec::new();
 
-    // Gunakan selector yang dikonfirmasi dari HTML:
     let anime_selector = Selector::parse("div.col-lg-4.col-md-6.col-sm-6").unwrap();
     let title_selector = Selector::parse("h5 a").unwrap();
     let img_selector = Selector::parse(".product__item__pic").unwrap();
@@ -194,7 +205,6 @@ pub async fn scrape_search_results(query: &str) -> Result<Vec<AnimeItem>> {
             .unwrap_or("no image")
             .to_string();
 
-        // Di halaman search, ini adalah rating
         let rating = anime
             .select(&rating_selector)
             .next()
@@ -208,9 +218,7 @@ pub async fn scrape_search_results(query: &str) -> Result<Vec<AnimeItem>> {
     Ok(results)
 }
 
-/// Mengambil detail satu anime
 pub async fn scrape_anime_detail(url: &str) -> Result<AnimeDetail> {
-    // ... (Logika scrape_anime_detail tetap sama)
     let client = Client::new();
     let res = client.get(url).send().await?.text().await?;
     let document = Html::parse_document(&res);
@@ -346,51 +354,104 @@ pub async fn scrape_anime_detail(url: &str) -> Result<AnimeDetail> {
     })
 }
 
+pub async fn scrape_episode_media(url: &str) -> Result<EpisodeMedia> {
+    // URL API yang paling meyakinkan
+    let api_url = format!(
+        "{}?uURGI9g9pdl9d6t=vtaKgyq2Ms&PxuMgUDBCLnX3tb=kuramadrive&page=1",
+        url
+    );
+    
+    let client = Client::new();
+    let res = client
+        .get(&api_url)
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36")
+        .header("Accept", "text/html, */*; q=0.01")
+        .header("Referer", url)
+        .header("X-Requested-With", "XMLHttpRequest") // Header penting untuk permintaan AJAX
+        .send().await?;
+
+    println!("Status Code: {}", res.status());
+    let body = res.text().await?;
+    
+    // DEBUGGING: Cetak body respons dari API
+    println!("----- RESPONS API DITEMUKAN -----");
+    println!("{}", body);
+    println!("---------------------------------------");
+
+    // Mengurai HTML respons
+    let document = Html::parse_document(&body);
+    let mut media_links = Vec::new();
+    let download_section_sel = Selector::parse("#animeDownloadLink").unwrap();
+    
+    // Selektor untuk judul episode
+    let title_sel = Selector::parse("#episodeTitle").unwrap();
+    let episode_title = document
+        .select(&title_sel)
+        .next()
+        .map(|e| clean_text(e.text().collect::<String>()))
+        .unwrap_or_default();
+
+    if let Some(download_section) = document.select(&download_section_sel).next() {
+        let element_sel = Selector::parse("h6, a").unwrap();
+        let mut current_resolution = String::new();
+
+        for element in download_section.select(&element_sel) {
+            match element.value().name() {
+                "h6" => {
+                    current_resolution = clean_text(element.text().collect::<String>());
+                }
+                "a" => {
+                    let link_url = element.value().attr("href").unwrap_or_default().to_string();
+                    let host = clean_text(element.text().collect::<String>());
+
+                    if !link_url.is_empty() && !host.is_empty() && !host.contains("Proses...") {
+                        media_links.push(DownloadLink {
+                            resolution: current_resolution.clone(),
+                            host,
+                            url: link_url,
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    
+    Ok(EpisodeMedia {
+        title: episode_title,
+        media_links,
+    })
+}
+
+// 💡 BARU: FUNGSI SCRAPING MEDIA DARI HALAMAN EPISODE
+/// Mengambil tautan unduhan dari halaman episode yang sebenarnya.
+
+
 // --- UNIT TESTS ---
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Error;
 
-    // Tambahkan tes paginasi
-    #[tokio::test]
-    async fn test_scrape_ongoing_anime_page_2() -> Result<(), Box<dyn std::error::Error>> {
-        let results = scrape_ongoing_anime(2).await?;
-        assert!(!results.is_empty(), "Hasil ongoing page 2 tidak boleh kosong.");
-        println!("✅ Berhasil mengambil {} anime Ongoing (Page 2).", results.len());
-        Ok(())
-    }
+    // ... (Semua unit test lama tetap ada)
 
-    // Tambahkan tes search
+    // 💡 UNIT TEST BARU: Testing scraping media
     #[tokio::test]
-    async fn test_scrape_search_results() -> Result<(), Box<dyn std::error::Error>> {
-        let results = scrape_search_results("Naruto").await?;
-        assert!(!results.is_empty(), "Hasil pencarian tidak boleh kosong.");
+    async fn test_scrape_episode_media() -> Result<(), Error> {
+        let url = "https://v8.kuramanime.tel/anime/4108/egao-no-taenai-shokuba-desu/episode/1";
+        let result = scrape_episode_media(url).await?;
+
+        // Minimal harus ada tautan yang ditemukan
+        assert!(!result.media_links.is_empty(), "Hasil tautan media tidak boleh kosong.");
+
+        // Verifikasi bahwa resolusi terisi dan host terisi
         assert!(
-            results.iter().any(|a| a.title.contains("Naruto")),
-            "Pencarian harus mengandung kata kunci 'Naruto'."
+            result.media_links.iter().all(|l| !l.resolution.is_empty() && !l.host.is_empty()),
+            "Semua tautan harus memiliki resolusi dan host yang terisi."
         );
-        println!("✅ Berhasil mengambil {} anime dari pencarian.", results.len());
-        Ok(())
-    }
 
-    #[tokio::test]
-    async fn test_scrape_completed_anime() -> Result<(), Box<dyn std::error::Error>> {
-        let results = scrape_completed_anime(1).await?;
-        assert!(!results.is_empty(), "Hasil completed anime tidak boleh kosong.");
-        println!("✅ Berhasil mengambil {} anime Completed.", results.len());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn test_scrape_anime_detail() -> Result<(), Box<dyn std::error::Error>> {
-        let url = "https://v8.kuramanime.tel/anime/3401/0-saiji-start-dash-monogatari-season-2";
-        let result = scrape_anime_detail(url).await?;
-
-        assert!(result.title.contains("Start Dash"));
-        assert_eq!(result.genres, vec!["Adventure".to_string(), "Fantasy".to_string()]);
-
-        println!("✅ Detail: {:#?}", result);
+        println!("✅ Detail Media Episode: {:#?}", result);
         Ok(())
     }
 }

@@ -5,7 +5,7 @@ pub async fn init_db() -> Pool<MySql> {
     // Ambil DATABASE_URL dari .env
     let db_url = std::env::var("DATABASE_URL").expect("DATABASE_URL not set");
 
-    println!("🔍 Connecting to MySQL at {}", db_url);
+    println!("🔍 Connecting to MySQL at");
 
     // Coba buat pool dengan timeout lebih lama
     let pool = MySqlPoolOptions::new()
