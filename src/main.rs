@@ -31,6 +31,15 @@ async fn main() {
     let pool = db::init_db().await;
     let state = Arc::new(AppState { db: pool });
 
+    // Initialize browser pool if compiled with the `browser` feature
+    #[cfg(feature = "browser")]
+    {
+        let size: usize = env::var("BROWSER_POOL_SIZE").ok().and_then(|s| s.parse().ok()).unwrap_or(2);
+        println!("Initializing BrowserPool with {} workers", size);
+        // Call via crate root (library) so the module is found when lib.rs exposes it.
+        let _ = learn_rust::browser_pool::init_global_pool(size);
+    }
+
     // --- Konfigurasi CORS ---
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(["http://localhost:3000".parse().unwrap()]))
